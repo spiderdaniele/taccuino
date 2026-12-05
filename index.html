@@ -51,6 +51,10 @@
   .strength i { display:block; height:100%; width:0; background:var(--bad); transition:width .2s; }
   #txtPrev td, #txtPrev th { border-bottom:1px solid var(--line); padding:4px 6px; text-align:left; vertical-align:top; }
   #txtPrev .new { color:var(--ok); } #txtPrev .upd { color:#d39b1c; } #txtPrev .same { color:var(--mute); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .chip { border-radius:16px; padding:4px 12px; font-size:13px; }
+  .chip.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .badge { font-size:12px; border-radius:10px; padding:1px 8px; background:var(--bg); border:1px solid var(--line); color:var(--mute); margin-left:8px; font-weight:normal; }
   .empty { text-align:center; padding:30px; color:var(--mute); }
 </style>
 </head>
@@ -95,6 +99,7 @@
       </div>
     </div>
     <input id="search" type="search" placeholder="Cerca servizio, utente, sito, note…" autocomplete="off">
+    <div class="chips" id="chips"></div>
     <div class="list" id="list"></div>
   </section>
 </div>
@@ -105,6 +110,9 @@
     <h2 id="editTitle" style="margin:0 0 4px;font-size:18px">Nuova credenziale</h2>
     <label for="fServizio">Servizio *</label>
     <input id="fServizio" required placeholder="es. Banca, Email, Netflix">
+    <label for="fPersona">Persona (di chi è l'account)</label>
+    <input id="fPersona" list="personeList" placeholder="es. Io, Papà, Giulia">
+    <datalist id="personeList"></datalist>
     <label for="fUtente">Utente / email</label>
     <input id="fUtente">
     <label for="fPassword">Password</label>
@@ -321,10 +329,12 @@ function resetIdle() { clearTimeout(idleTimer); if (key) idleTimer = setTimeout(
 const norm = s => (s || "").toString().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 function render() {
   const words = norm($("search").value).split(/\s+/).filter(Boolean);
+  renderChips();
   const list = entries
-    .filter(x => { const hay = norm([x.servizio, x.utente, x.url, x.note].join(" ")); return words.every(w => hay.includes(w)); })
+    .filter(x => personFilter === null || (x.persona || "") === personFilter)
+    .filter(x => { const hay = norm([x.servizio, x.utente, x.url, x.note, x.persona].join(" ")); return words.every(w => hay.includes(w)); })
     .sort((a, b) => a.servizio.localeCompare(b.servizio, "it", { sensitivity:"base" }));
-  $("count").textContent = words.length
+  $("count").textContent = (words.length || personFilter !== null)
     ? `${list.length} di ${entries.length} credenziali`
     : `${entries.length} credenzial${entries.length === 1 ? "e" : "i"}`;
   const box = $("list"); box.innerHTML = "";
@@ -334,10 +344,21 @@ function render() {
   }
   for (const x of list) box.appendChild(itemEl(x));
 }
+let personFilter = null;
+const persone = () => [...new Set(entries.map(x => x.persona || ""))].sort((a, b) => a ? (b ? a.localeCompare(b, "it") : -1) : 1);
+function renderChips() {
+  const ps = persone(), box = $("chips"); box.innerHTML = "";
+  if (personFilter !== null && !ps.includes(personFilter)) personFilter = null;
+  if (ps.length < 2 && !ps[0]) return;
+  const chip = (label, val) => { const b = btn(label, () => { personFilter = val; render(); }); b.className = "chip" + (personFilter === val ? " on" : ""); box.append(b); };
+  chip("Tutti", null);
+  ps.forEach(p => chip((p || "Senza persona") + " (" + entries.filter(x => (x.persona || "") === p).length + ")", p));
+}
 function itemEl(x) {
   const d = document.createElement("div"); d.className = "item";
   const head = document.createElement("div"); head.className = "row"; head.style.justifyContent = "space-between";
   const h = document.createElement("h3"); h.textContent = x.servizio;
+  if (x.persona) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = x.persona; h.append(bd); }
   const edit = btn("Modifica", () => openEdit(x.id));
   head.append(h, edit); d.append(head);
 
@@ -376,6 +397,8 @@ function openEdit(id) {
   const x = id ? entries.find(e => e.id === id) : {};
   $("editTitle").textContent = id ? "Modifica credenziale" : "Nuova credenziale";
   $("fServizio").value = x.servizio || ""; $("fUtente").value = x.utente || "";
+  $("fPersona").value = id ? (x.persona || "") : (personFilter || "");
+  $("personeList").innerHTML = ""; persone().filter(Boolean).forEach(p => { const o = document.createElement("option"); o.value = p; $("personeList").append(o); });
   $("fPassword").value = x.password || ""; $("fUrl").value = x.url || ""; $("fNote").value = x.note || "";
   $("fPassword").type = "password"; $("fShow").textContent = "Mostra";
   $("fDelete").classList.toggle("hidden", !id); $("editErr").textContent = "";
@@ -387,7 +410,7 @@ $("fCancel").onclick = () => $("editDlg").close();
 onSend("editForm", async () => {
   const servizio = $("fServizio").value.trim();
   if (!servizio) { $("editErr").textContent = "Il servizio è obbligatorio."; return; }
-  const data = { servizio, utente:$("fUtente").value.trim(), password:$("fPassword").value,
+  const data = { servizio, persona:$("fPersona").value.trim(), utente:$("fUtente").value.trim(), password:$("fPassword").value,
                  url:$("fUrl").value.trim(), note:$("fNote").value.trim(), aggiornata:new Date().toISOString() };
   if (editingId) Object.assign(entries.find(x => x.id === editingId), data);
   else entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:data.aggiornata, ...data });
@@ -480,7 +503,8 @@ const FIELD = {
   utente:["utente","user","username","login","email","e-mail","mail","nome utente","id","user id","userid","codice cliente"],
   password:["password","pass","pwd","psw","pw","parola chiave","chiave","pin"],
   url:["url","link","indirizzo","web","sito web","dominio"],
-  note:["note","nota","notes","commento","info","altro"]
+  note:["note","nota","notes","commento","info","altro"],
+  persona:["persona","proprietario","intestatario","owner","di chi","chi","utilizzatore"]
 };
 function fieldOf(label) {
   const l = norm(label).replace(/[^a-z0-9 -]/g, "").trim();
@@ -502,7 +526,7 @@ function splitLine(line, sep) {
 }
 function fromFields(parts) {
   // senza intestazione: servizio, utente, password, poi note
-  const e = { servizio:"", utente:"", password:"", url:"", note:"" }, rest = [];
+  const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"" }, rest = [];
   parts = parts.filter(x => x !== "");
   for (const v of parts) {
     if (!e.servizio) e.servizio = v;
@@ -528,7 +552,7 @@ function parseText(text) {
       return rows.map(l => {
         const parts = splitLine(l, sep);
         if (!hasHead) return fromFields(parts);
-        const e = { servizio:"", utente:"", password:"", url:"", note:"" }, extra = [];
+        const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"" }, extra = [];
         parts.forEach((v, i) => { const f = head[i]; if (f && !e[f]) e[f] = v; else if (v) extra.push(v); });
         if (extra.length) e.note = [e.note, ...extra].filter(Boolean).join(" · ");
         if (!e.servizio && e.url) e.servizio = e.url;
@@ -545,7 +569,7 @@ function parseText(text) {
   for (const l of lines) { if (l.trim()) cur.push(l.trim()); else if (cur.length) { blocks.push(cur); cur = []; } }
   if (cur.length) blocks.push(cur);
   return blocks.map(b => {
-    const e = { servizio:"", utente:"", password:"", url:"", note:"" }, free = [], extra = [];
+    const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"" }, free = [], extra = [];
     for (const l of b) {
       const m = l.match(/^([^:=]{1,25})\s*[:=]\s*(.*)$/);
       const f = m && fieldOf(m[1]);
@@ -569,7 +593,7 @@ function planImport(parsed) {
   return parsed.filter(e => e.servizio && (e.utente || e.password)).filter(e => { const k = keyOf(e); if (seen.has(k)) return false; seen.add(k); return true; }).map(e => {
     const cur = byKey.get(keyOf(e));
     if (!cur) return { e, kind:"new" };
-    const changed = ["password","url","note"].some(k => e[k] && e[k] !== (cur[k] || ""));
+    const changed = ["password","url","note","persona"].some(k => e[k] && e[k] !== (cur[k] || ""));
     return { e, cur, kind: changed ? "upd" : "same" };
   });
 }
@@ -583,11 +607,11 @@ function previewText() {
     : "";
   const t = $("txtPrev"); t.innerHTML = "";
   if (!txtPlan.length) { $("txtGo").disabled = true; return; }
-  const hr = t.insertRow(); ["", "Servizio", "Utente", "Password", "Sito / note"].forEach(h => { const th = document.createElement("th"); th.textContent = h; hr.append(th); });
+  const hr = t.insertRow(); ["", "Persona", "Servizio", "Utente", "Password", "Sito / note"].forEach(h => { const th = document.createElement("th"); th.textContent = h; hr.append(th); });
   for (const p of txtPlan) {
     const r = t.insertRow();
     const lab = { new:"nuova", upd:"aggiorna", same:"uguale" }[p.kind];
-    [lab, p.e.servizio, p.e.utente, p.e.password ? "•".repeat(Math.min(p.e.password.length, 10)) : "—", [p.e.url, p.e.note].filter(Boolean).join(" · ")]
+    [lab, p.e.persona || "", p.e.servizio, p.e.utente, p.e.password ? "•".repeat(Math.min(p.e.password.length, 10)) : "—", [p.e.url, p.e.note].filter(Boolean).join(" · ")]
       .forEach((v, i) => { const c = r.insertCell(); c.textContent = v; if (i === 0) c.className = p.kind; });
   }
   $("txtGo").disabled = !txtPlan.some(p => p.kind !== "same");
@@ -606,7 +630,7 @@ $("txtGo").onclick = async () => {
   const now = new Date().toISOString(); let a = 0, u = 0;
   for (const p of txtPlan) {
     if (p.kind === "new") { entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:now, aggiornata:now, ...p.e }); a++; }
-    else if (p.kind === "upd") { for (const k of ["password","url","note"]) if (p.e[k]) p.cur[k] = p.e[k]; p.cur.aggiornata = now; u++; }
+    else if (p.kind === "upd") { for (const k of ["password","url","note","persona"]) if (p.e[k]) p.cur[k] = p.e[k]; p.cur.aggiornata = now; u++; }
   }
   await persist(); $("txtIn").value = ""; txtPlan = []; $("txtDlg").close(); render();
   toast(`Importate: ${a} nuove, ${u} aggiornate`);
