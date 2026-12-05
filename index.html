@@ -538,7 +538,7 @@ function fromFields(parts) {
   e.note = rest.join(" · "); return e;
 }
 function parseText(text) {
-  const lines = text.replace(/\r/g, "").split("\n");
+  const lines = text.replace(/^\uFEFF/, "").replace(/\r/g, "").split("\n").filter(l => !/^\s*#/.test(l));
   const nonEmpty = lines.filter(l => l.trim());
   if (!nonEmpty.length) return [];
   // 1) Tabella con separatore (; tab | ,) — con o senza intestazione
@@ -590,7 +590,7 @@ function planImport(parsed) {
   const keyOf = x => norm(x.servizio) + "\u0000" + norm(x.utente);
   const byKey = new Map(entries.map(x => [keyOf(x), x]));
   const seen = new Set();
-  return parsed.filter(e => e.servizio && (e.utente || e.password)).filter(e => { const k = keyOf(e); if (seen.has(k)) return false; seen.add(k); return true; }).map(e => {
+  return parsed.filter(e => e.servizio && (e.utente || e.password || e.url || e.note)).filter(e => { const k = keyOf(e); if (seen.has(k)) return false; seen.add(k); return true; }).map(e => {
     const cur = byKey.get(keyOf(e));
     if (!cur) return { e, kind:"new" };
     const changed = ["password","url","note","persona"].some(k => e[k] && e[k] !== (cur[k] || ""));
@@ -603,7 +603,7 @@ function previewText() {
   const n = k => txtPlan.filter(p => p.kind === k).length;
   const skipped = parsed.length - txtPlan.length;
   $("txtInfo").textContent = $("txtIn").value.trim()
-    ? `Trovate ${txtPlan.length} voci: ${n("new")} nuove, ${n("upd")} da aggiornare, ${n("same")} già uguali.` + (skipped ? ` ${skipped} righe ignorate (vuote, doppie o senza utente e password).` : "")
+    ? `Trovate ${txtPlan.length} voci: ${n("new")} nuove, ${n("upd")} da aggiornare, ${n("same")} già uguali.` + (skipped ? ` ${skipped} righe ignorate (vuote o doppie).` : "")
     : "";
   const t = $("txtPrev"); t.innerHTML = "";
   if (!txtPlan.length) { $("txtGo").disabled = true; return; }
