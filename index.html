@@ -110,9 +110,6 @@
     <h2 id="editTitle" style="margin:0 0 4px;font-size:18px">Nuova credenziale</h2>
     <label for="fServizio">Servizio *</label>
     <input id="fServizio" required placeholder="es. Banca, Email, Netflix">
-    <label for="fPersona">Persona (di chi è l'account)</label>
-    <input id="fPersona" list="personeList" placeholder="es. Io, Papà, Giulia">
-    <datalist id="personeList"></datalist>
     <label for="fUtente">Utente / email</label>
     <input id="fUtente">
     <label for="fPassword">Password</label>
@@ -346,19 +343,23 @@ function render() {
 }
 let personFilter = null;
 const persone = () => [...new Set(entries.map(x => x.persona || ""))].sort((a, b) => a ? (b ? a.localeCompare(b, "it") : -1) : 1);
+/* Solo account di Daniele: niente filtro per persona. Se nell'app restano account di altri
+   (importati prima), compare un solo pulsante per toglierli. */
+const MIO = p => !p || norm(p) === "daniele";
 function renderChips() {
-  const ps = persone(), box = $("chips"); box.innerHTML = "";
-  if (personFilter !== null && !ps.includes(personFilter)) personFilter = null;
-  if (ps.length < 2 && !ps[0]) return;
-  const chip = (label, val) => { const b = btn(label, () => { personFilter = val; render(); }); b.className = "chip" + (personFilter === val ? " on" : ""); box.append(b); };
-  chip("Tutti", null);
-  ps.forEach(p => chip((p || "Senza persona") + " (" + entries.filter(x => (x.persona || "") === p).length + ")", p));
+  const box = $("chips"); box.innerHTML = ""; personFilter = null;
+  const altri = entries.filter(x => !MIO(x.persona));
+  if (!altri.length) return;
+  const b = btn(`Togli dall'app gli account della famiglia (${altri.length})`, async () => {
+    if (!confirm(`Togliere dall'app ${altri.length} account di Lisa, Linda, Lety e Babbo? Restano nel file account-famiglia.txt.`)) return;
+    entries = entries.filter(x => MIO(x.persona)); await persist(); render(); toast("Fatto");
+  });
+  b.className = "chip"; box.append(b);
 }
 function itemEl(x) {
   const d = document.createElement("div"); d.className = "item";
   const head = document.createElement("div"); head.className = "row"; head.style.justifyContent = "space-between";
   const h = document.createElement("h3"); h.textContent = x.servizio;
-  if (x.persona) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = x.persona; h.append(bd); }
   const edit = btn("Modifica", () => openEdit(x.id));
   head.append(h, edit); d.append(head);
 
@@ -397,8 +398,6 @@ function openEdit(id) {
   const x = id ? entries.find(e => e.id === id) : {};
   $("editTitle").textContent = id ? "Modifica credenziale" : "Nuova credenziale";
   $("fServizio").value = x.servizio || ""; $("fUtente").value = x.utente || "";
-  $("fPersona").value = id ? (x.persona || "") : (personFilter || "");
-  $("personeList").innerHTML = ""; persone().filter(Boolean).forEach(p => { const o = document.createElement("option"); o.value = p; $("personeList").append(o); });
   $("fPassword").value = x.password || ""; $("fUrl").value = x.url || ""; $("fNote").value = x.note || "";
   $("fPassword").type = "password"; $("fShow").textContent = "Mostra";
   $("fDelete").classList.toggle("hidden", !id); $("editErr").textContent = "";
@@ -410,7 +409,7 @@ $("fCancel").onclick = () => $("editDlg").close();
 onSend("editForm", async () => {
   const servizio = $("fServizio").value.trim();
   if (!servizio) { $("editErr").textContent = "Il servizio è obbligatorio."; return; }
-  const data = { servizio, persona:$("fPersona").value.trim(), utente:$("fUtente").value.trim(), password:$("fPassword").value,
+  const data = { servizio, utente:$("fUtente").value.trim(), password:$("fPassword").value,
                  url:$("fUrl").value.trim(), note:$("fNote").value.trim(), aggiornata:new Date().toISOString() };
   if (editingId) Object.assign(entries.find(x => x.id === editingId), data);
   else entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:data.aggiornata, ...data });
@@ -607,11 +606,11 @@ function previewText() {
     : "";
   const t = $("txtPrev"); t.innerHTML = "";
   if (!txtPlan.length) { $("txtGo").disabled = true; return; }
-  const hr = t.insertRow(); ["", "Persona", "Servizio", "Utente", "Password", "Sito / note"].forEach(h => { const th = document.createElement("th"); th.textContent = h; hr.append(th); });
+  const hr = t.insertRow(); ["", "Servizio", "Utente", "Password", "Sito / note"].forEach(h => { const th = document.createElement("th"); th.textContent = h; hr.append(th); });
   for (const p of txtPlan) {
     const r = t.insertRow();
     const lab = { new:"nuova", upd:"aggiorna", same:"uguale" }[p.kind];
-    [lab, p.e.persona || "", p.e.servizio, p.e.utente, p.e.password ? "•".repeat(Math.min(p.e.password.length, 10)) : "—", [p.e.url, p.e.note].filter(Boolean).join(" · ")]
+    [lab, p.e.servizio, p.e.utente, p.e.password ? "•".repeat(Math.min(p.e.password.length, 10)) : "—", [p.e.url, p.e.note].filter(Boolean).join(" · ")]
       .forEach((v, i) => { const c = r.insertCell(); c.textContent = v; if (i === 0) c.className = p.kind; });
   }
   $("txtGo").disabled = !txtPlan.some(p => p.kind !== "same");
