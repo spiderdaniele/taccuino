@@ -611,14 +611,14 @@ onSend("impForm", async () => {
     key = r.k; salt = r.s; iter = r.it; entries = incoming;
     await persist(); $("impDlg").close(); unlock(); toast(`Ripristinate ${incoming.length} credenziali`);
   } else {
-    // Già aperta: unisce, tenendo la versione aggiornata più di recente
-    const byId = new Map(entries.map(x => [x.id, x])); let added = 0, updated = 0;
-    for (const x of incoming) {
-      const cur = byId.get(x.id);
-      if (!cur) { entries.push(x); added++; }
-      else if ((x.aggiornata || "") > (cur.aggiornata || "")) { Object.assign(cur, x); updated++; }
-    }
-    await persist(); $("impDlg").close(); render(); toast(`Importate: ${added} nuove, ${updated} aggiornate`);
+    // Già aperta: il backup SOSTITUISCE tutte le schede di questo dispositivo (niente doppioni)
+    $("impDlg").close();
+    const ora = entries.length;
+    if (!await ask(`Le ${ora} schede che hai adesso in questo dispositivo verranno cancellate e sostituite dalle ${incoming.length} schede del backup. La tua password principale resta la stessa. Continuare?`)) { pendingImport = null; return; }
+    entries = incoming;
+    await persist(); catFilter = null; render();
+    await assegnaCategorieMancanti(); render();
+    toast(`Fatto: ora hai le ${incoming.length} schede del backup`);
   }
   pendingImport = null;
 });
