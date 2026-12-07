@@ -175,6 +175,18 @@
   </form>
 </dialog>
 
+<!-- Backup -->
+<dialog id="bkDlg">
+  <h2 style="margin:0;font-size:18px">Backup</h2>
+  <p class="mute">Il file <b id="bkName"></b> è cifrato con la tua password principale: senza di essa nessuno può leggerlo. Conservalo in un posto sicuro (per esempio iCloud Drive, Google Drive o una chiavetta).</p>
+  <div style="display:grid;gap:8px">
+    <button type="button" class="pri" id="bkSaveAs">Salva in una cartella del computer…</button>
+    <button type="button" class="pri" id="bkShare">Salva o invia (iPhone / Android)…</button>
+    <a id="bkDownload" href="#" style="text-align:center;padding:9px 13px;border:1px solid var(--acc);border-radius:8px;color:var(--acc);text-decoration:none">Scarica il file</a>
+    <button type="button" id="bkClose">Chiudi</button>
+  </div>
+</dialog>
+
 <!-- Importa da file di testo -->
 <dialog id="txtDlg" style="width:min(760px,96vw)">
   <h2 style="margin:0;font-size:18px">Importa da file di testo</h2>
@@ -190,7 +202,7 @@
 </dialog>
 <input type="file" id="txtFile" accept=".txt,.csv,.tsv,text/plain,text/csv" class="hidden">
 
-<input type="file" id="fileIn" accept=".json,application/json" class="hidden">
+<input type="file" id="fileIn" class="hidden">
 <div class="toast" id="toast"></div>
 
 <script>
@@ -451,15 +463,37 @@ async function copy(text, msg, sensitive) {
 }
 
 /* ===== Backup e importazione ===== */
+/* Backup: prepara il file e mostra una finestra con i pulsanti.
+   Ogni azione parte da un tocco diretto, così funziona anche su iPhone (app da schermata Home) e nelle anteprime. */
+let backupFile = null, backupUrl = null;
 $("menuExport").onclick = async () => {
   const blob = await persist();
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(blob, null, 1)], { type:"application/json" }));
-  a.download = `cassaforte-backup-${new Date().toISOString().slice(0,10)}.json`;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast("Backup cifrato scaricato");
+  const name = `cassaforte-backup-${new Date().toISOString().slice(0,10)}.json`;
+  const text = JSON.stringify(blob, null, 1);
+  backupFile = new File([text], name, { type:"application/json" });
+  if (backupUrl) URL.revokeObjectURL(backupUrl);
+  backupUrl = URL.createObjectURL(backupFile);
+  const a = $("bkDownload"); a.href = backupUrl; a.download = name;
+  const canShare = !!(navigator.canShare && navigator.canShare({ files:[backupFile] }));
+  const canSaveAs = typeof window.showSaveFilePicker === "function";
+  $("bkSaveAs").classList.toggle("hidden", !canSaveAs);
+  $("bkShare").classList.toggle("hidden", !canShare || canSaveAs);
+  $("bkName").textContent = name;
+  $("bkDlg").showModal();
 };
+$("bkSaveAs").onclick = async () => {
+  try {
+    const h = await window.showSaveFilePicker({ suggestedName: backupFile.name, types:[{ description:"Backup Cassaforte", accept:{ "application/json":[".json"] } }] });
+    const w = await h.createWritable(); await w.write(backupFile); await w.close();
+    $("bkDlg").close(); toast("Backup salvato");
+  } catch (err) { if (err && err.name !== "AbortError") toast("Salvataggio non riuscito: usa Scarica il file"); }
+};
+$("bkShare").onclick = async () => {
+  try { await navigator.share({ files:[backupFile], title:"Backup Cassaforte" }); $("bkDlg").close(); toast("Backup pronto"); }
+  catch (err) { if (err && err.name !== "AbortError") toast("Condivisione non riuscita: usa Scarica"); }
+};
+$("bkDownload").addEventListener("click", () => setTimeout(() => { $("bkDlg").close(); toast("Backup scaricato: lo trovi nella cartella Download"); }, 300));
+$("bkClose").onclick = () => $("bkDlg").close();
 let pendingImport = null;
 $("menuImport").onclick = () => $("fileIn").click();
 $("importLockBtn").onclick = () => $("fileIn").click();
