@@ -98,7 +98,8 @@
         <button id="lockNow">Blocca</button>
       </div>
     </div>
-    <input id="search" type="search" placeholder="Cerca servizio, utente, sito, note…" autocomplete="off">
+    <input id="search" type="search" placeholder="Cerca servizio, utente, sito, note, categoria…" autocomplete="off">
+    <div class="chips" id="catChips"></div>
     <div class="chips" id="chips"></div>
     <div class="list" id="list"></div>
   </section>
@@ -110,6 +111,9 @@
     <h2 id="editTitle" style="margin:0 0 4px;font-size:18px">Nuova credenziale</h2>
     <label for="fServizio">Servizio *</label>
     <input id="fServizio" required placeholder="es. Banca, Email, Netflix">
+    <label for="fCategoria">Categoria</label>
+    <input id="fCategoria" list="catList" placeholder="Scegli dall'elenco o scrivine una nuova">
+    <datalist id="catList"></datalist>
     <label for="fUtente">Utente / email</label>
     <input id="fUtente">
     <label for="fPassword">Password</label>
@@ -320,7 +324,8 @@ onSend("lockForm", async () => {
 function unlock() {
   $("mp1").value = ""; $("mp2").value = ""; $("lockErr").textContent = "";
   $("lock").classList.add("hidden"); $("app").classList.remove("hidden");
-  $("search").value = ""; render(); $("search").focus(); resetIdle();
+  $("search").value = ""; catFilter = null; render(); $("search").focus(); resetIdle();
+  assegnaCategorieMancanti().then(render).catch(showError);
 }
 function lock() {
   key = null; salt = null; entries = []; editingId = null; $("txtIn").value = ""; txtPlan = [];
@@ -339,12 +344,12 @@ function resetIdle() { clearTimeout(idleTimer); if (key) idleTimer = setTimeout(
 const norm = s => (s || "").toString().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 function render() {
   const words = norm($("search").value).split(/\s+/).filter(Boolean);
-  renderChips();
+  renderChips(); renderCatChips();
   const list = entries
-    .filter(x => personFilter === null || (x.persona || "") === personFilter)
-    .filter(x => { const hay = norm([x.servizio, x.utente, x.url, x.note, x.persona].join(" ")); return words.every(w => hay.includes(w)); })
+    .filter(x => catFilter === null || (x.categoria || "Altro") === catFilter)
+    .filter(x => { const hay = norm([x.servizio, x.utente, x.url, x.note, x.persona, x.categoria].join(" ")); return words.every(w => hay.includes(w)); })
     .sort((a, b) => a.servizio.localeCompare(b.servizio, "it", { sensitivity:"base" }));
-  $("count").textContent = (words.length || personFilter !== null)
+  $("count").textContent = (words.length || catFilter !== null)
     ? `${list.length} di ${entries.length} credenziali`
     : `${entries.length} credenzial${entries.length === 1 ? "e" : "i"}`;
   const box = $("list"); box.innerHTML = "";
@@ -353,6 +358,48 @@ function render() {
     return;
   }
   for (const x of list) box.appendChild(itemEl(x));
+}
+/* ===== Categorie ===== */
+const CATEGORIE = ["Email", "Banca e soldi", "Social", "Acquisti online", "Streaming e svago", "Telefono e internet",
+  "Casa e bollette", "Assicurazioni", "Lavoro", "Viaggi e trasporti", "Enti pubblici", "Computer e programmi", "Altro"];
+const REGOLE = [
+  ["Enti pubblici", /spid|lepida|inps|agenzia entrate|cie\b|carta identita|identit|fascicolo|comune|regione|anagrafe|ministero|modulistica|caf\b|confartigianato|isee|scuolanext|argo|registro|liceo|scuola/],
+  ["Email", /hotmail|gmail|outlook|live\.com|libero|tin\.it|alice\.it|yahoo|\bmail\b|e-?mail|aruba.*mail|webmail|pec\b/],
+  ["Social", /facebook|instagram|twitter|\bx\.com|tiktok|linkedin|whatsapp|telegram|snapchat|pinterest|reddit|threads|\bmeta\b/],
+  ["Banca e soldi", /banca|bank|bcc|relax ?banking|paypal|wise|transferwise|satispay|nexo|binance|bitcoin|crypto|trezor|ledger|coinbase|revolut|fondi|arca|findomestic|trading|pocket option|\big\b|carta|visa|mastercard|postepay|iban|conto|western union|moneygram|roitrading|fastforecast|pension|previdenza|investi/],
+  ["Assicurazioni", /assicura|assizura|allianz|unipol|axa|generali|agila|sorit|polizza/],
+  ["Streaming e svago", /netflix|dazn|sky|now ?tv|disney|prime video|paramount|spotify|itunes|apple music|youtube|rai ?play|mediaset|infinity|timvision|vimeo|steam|playstation|xbox|nintendo|gioc|game|casino|sisal|snai|lottomatica|kodi|audio|music|film|matchpoint|fumett|panini|comic/],
+  ["Telefono e internet", /kena|ho\.? ?mobile|iliad|vodafone|tim\b|my ?tim|windtre|wind|fastweb|coop ?voce|very ?mobile|router|wi-?fi|wireless|fibra|fritz|tp-?link|tenda|powerline|sim\b|esim|hotspot|modem/],
+  ["Casa e bollette", /hera|a2a|enel|servizio elettrico|bollett|luce|gas\b|acqua|condominio|smart ?control|plafonier|dyson|termostat|caldaia|tper|ztl/],
+  ["Viaggi e trasporti", /trenitalia|italo|trenord|vueling|ryanair|easyjet|ita airways|alitalia|expedia|booking|airbnb|tripadvisor|hotel|volo|aeroport|hyundai|bluelink|opel|auto\b|targa|parchegg|telepass|moovit|uber|free ?now|parigi|viaggi/],
+  ["Acquisti online", /amazon|ebay|aliexpress|zalando|decathlon|ikea|shein|temu|vinted|subito|groupon|guess|michael ?kors|crocs|dr ?martens|tally|comet|unieuro|mediaworld|euronics|shop|store|negozio|acquist|ordin|libreria|vinatis|redcare|farmac|sushi|just ?eat|deliveroo|glovo/],
+  ["Lavoro", /lavoro|ufficio|amadori|martini|azienda|kdp|ingramspark|self ?publishing|publishing|mailer ?lite|canva|affiliate|gumroad|book|editor|fattur|partita iva|commercialista|linkedin/],
+  ["Computer e programmi", /windows|office|microsoft|azure|apple id|icloud|iphone|backup|google drive|dropbox|mega\b|onedrive|kaspersky|norton|avast|nord ?vpn|vpn|licenz|license|software|adobe|luminar|skylum|chat ?gpt|openai|api key|github|joomla|altervista|wordpress|aruba|hosting|dominio|captcha|copytrans|speechelo|degoo|android|huawei|samsung|pc\b|password wifi/]
+];
+function indovinaCategoria(x) {
+  const t = norm([x.servizio, x.url, x.utente, x.note].join(" "));
+  const tTitolo = norm([x.servizio, x.url].join(" "));
+  for (const [c, re] of REGOLE) if (re.test(tTitolo)) return c;   // prima guarda nome e sito
+  for (const [c, re] of REGOLE) if (c !== "Email" && re.test(t)) return c;
+  return "Altro";
+}
+let catFilter = null;
+const categorieUsate = () => [...new Set(entries.map(x => x.categoria || "Altro"))]
+  .sort((a, b) => (a === "Altro") - (b === "Altro") || a.localeCompare(b, "it"));
+function renderCatChips() {
+  const box = $("catChips"); box.innerHTML = "";
+  const cs = categorieUsate();
+  if (catFilter !== null && !cs.includes(catFilter)) catFilter = null;
+  if (!entries.length) return;
+  const chip = (label, val) => { const b = btn(label, () => { catFilter = val; render(); }); b.className = "chip" + (catFilter === val ? " on" : ""); box.append(b); };
+  chip("Tutte (" + entries.length + ")", null);
+  cs.forEach(c => chip(c + " (" + entries.filter(x => (x.categoria || "Altro") === c).length + ")", c));
+}
+/* Le voci senza categoria (salvate prima di questa versione) la ricevono in automatico */
+async function assegnaCategorieMancanti() {
+  let n = 0;
+  for (const x of entries) if (!x.categoria) { x.categoria = indovinaCategoria(x); n++; }
+  if (n) { await persist(); toast(`Ho assegnato una categoria a ${n} voci: puoi cambiarla con Modifica`); }
 }
 let personFilter = null;
 const persone = () => [...new Set(entries.map(x => x.persona || ""))].sort((a, b) => a ? (b ? a.localeCompare(b, "it") : -1) : 1);
@@ -373,6 +420,7 @@ function itemEl(x) {
   const d = document.createElement("div"); d.className = "item";
   const head = document.createElement("div"); head.className = "row"; head.style.justifyContent = "space-between";
   const h = document.createElement("h3"); h.textContent = x.servizio;
+  { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = x.categoria || "Altro"; h.append(bd); }
   const edit = btn("Modifica", () => openEdit(x.id));
   head.append(h, edit); d.append(head);
 
@@ -411,6 +459,9 @@ function openEdit(id) {
   const x = id ? entries.find(e => e.id === id) : {};
   $("editTitle").textContent = id ? "Modifica credenziale" : "Nuova credenziale";
   $("fServizio").value = x.servizio || ""; $("fUtente").value = x.utente || "";
+  $("fCategoria").value = id ? (x.categoria || "") : (catFilter || "");
+  $("catList").innerHTML = "";
+  [...new Set([...CATEGORIE, ...categorieUsate()])].forEach(c => { const o = document.createElement("option"); o.value = c; $("catList").append(o); });
   $("fPassword").value = x.password || ""; $("fUrl").value = x.url || ""; $("fNote").value = x.note || "";
   $("fPassword").type = "password"; $("fShow").textContent = "Mostra";
   $("fDelete").classList.toggle("hidden", !id); $("editErr").textContent = "";
@@ -422,8 +473,9 @@ $("fCancel").onclick = () => $("editDlg").close();
 onSend("editForm", async () => {
   const servizio = $("fServizio").value.trim();
   if (!servizio) { $("editErr").textContent = "Il servizio è obbligatorio."; return; }
-  const data = { servizio, utente:$("fUtente").value.trim(), password:$("fPassword").value,
+  const data = { servizio, categoria:$("fCategoria").value.trim(), utente:$("fUtente").value.trim(), password:$("fPassword").value,
                  url:$("fUrl").value.trim(), note:$("fNote").value.trim(), aggiornata:new Date().toISOString() };
+  if (!data.categoria) data.categoria = indovinaCategoria(data);
   if (editingId) Object.assign(entries.find(x => x.id === editingId), data);
   else entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:data.aggiornata, ...data });
   await persist(); $("editDlg").close(); render(); toast("Salvata");
@@ -568,7 +620,8 @@ const FIELD = {
   password:["password","pass","pwd","psw","pw","parola chiave","chiave","pin"],
   url:["url","link","indirizzo","web","sito web","dominio"],
   note:["note","nota","notes","commento","info","altro"],
-  persona:["persona","proprietario","intestatario","owner","di chi","chi","utilizzatore"]
+  persona:["persona","proprietario","intestatario","owner","di chi","chi","utilizzatore"],
+  categoria:["categoria","category","tipo","gruppo"]
 };
 function fieldOf(label) {
   const l = norm(label).replace(/[^a-z0-9 -]/g, "").trim();
@@ -590,7 +643,7 @@ function splitLine(line, sep) {
 }
 function fromFields(parts) {
   // senza intestazione: servizio, utente, password, poi note
-  const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"" }, rest = [];
+  const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"", categoria:"" }, rest = [];
   parts = parts.filter(x => x !== "");
   for (const v of parts) {
     if (!e.servizio) e.servizio = v;
@@ -616,7 +669,7 @@ function parseText(text) {
       return rows.map(l => {
         const parts = splitLine(l, sep);
         if (!hasHead) return fromFields(parts);
-        const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"" }, extra = [];
+        const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"", categoria:"" }, extra = [];
         parts.forEach((v, i) => { const f = head[i]; if (f && !e[f]) e[f] = v; else if (v) extra.push(v); });
         if (extra.length) e.note = [e.note, ...extra].filter(Boolean).join(" · ");
         if (!e.servizio && e.url) e.servizio = e.url;
@@ -633,7 +686,7 @@ function parseText(text) {
   for (const l of lines) { if (l.trim()) cur.push(l.trim()); else if (cur.length) { blocks.push(cur); cur = []; } }
   if (cur.length) blocks.push(cur);
   return blocks.map(b => {
-    const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"" }, free = [], extra = [];
+    const e = { servizio:"", utente:"", password:"", url:"", note:"", persona:"", categoria:"" }, free = [], extra = [];
     for (const l of b) {
       const m = l.match(/^([^:=]{1,25})\s*[:=]\s*(.*)$/);
       const f = m && fieldOf(m[1]);
@@ -657,7 +710,7 @@ function planImport(parsed) {
   return parsed.filter(e => e.servizio && (e.utente || e.password || e.url || e.note)).filter(e => { const k = keyOf(e); if (seen.has(k)) return false; seen.add(k); return true; }).map(e => {
     const cur = byKey.get(keyOf(e));
     if (!cur) return { e, kind:"new" };
-    const changed = ["password","url","note","persona"].some(k => e[k] && e[k] !== (cur[k] || ""));
+    const changed = ["password","url","note","persona","categoria"].some(k => e[k] && e[k] !== (cur[k] || ""));
     return { e, cur, kind: changed ? "upd" : "same" };
   });
 }
@@ -693,8 +746,8 @@ $("txtCancel").onclick = () => { $("txtIn").value = ""; txtPlan = []; $("txtDlg"
 $("txtGo").onclick = async () => {
   const now = new Date().toISOString(); let a = 0, u = 0;
   for (const p of txtPlan) {
-    if (p.kind === "new") { entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:now, aggiornata:now, ...p.e }); a++; }
-    else if (p.kind === "upd") { for (const k of ["password","url","note","persona"]) if (p.e[k]) p.cur[k] = p.e[k]; p.cur.aggiornata = now; u++; }
+    if (p.kind === "new") { entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:now, aggiornata:now, ...p.e, categoria:p.e.categoria || indovinaCategoria(p.e) }); a++; }
+    else if (p.kind === "upd") { for (const k of ["password","url","note","persona","categoria"]) if (p.e[k]) p.cur[k] = p.e[k]; p.cur.aggiornata = now; u++; }
   }
   await persist(); $("txtIn").value = ""; txtPlan = []; $("txtDlg").close(); render();
   toast(`Importate: ${a} nuove, ${u} aggiornate`);
