@@ -180,7 +180,8 @@
   <h2 style="margin:0;font-size:18px">Backup</h2>
   <p class="mute">Il file <b id="bkName"></b> è cifrato con la tua password principale: senza di essa nessuno può leggerlo. Conservalo in un posto sicuro (per esempio iCloud Drive, Google Drive o una chiavetta).</p>
   <div style="display:grid;gap:8px">
-    <button type="button" class="pri" id="bkSaveAs">Salva in una cartella del computer…</button>
+    <button type="button" class="pri" id="bkSaveDir">Salva nella cartella della Cassaforte</button>
+    <button type="button" id="bkSaveAs">Scegli la cartella…</button>
     <button type="button" class="pri" id="bkShare">Salva o invia (iPhone / Android)…</button>
     <a id="bkDownload" href="#" style="text-align:center;padding:9px 13px;border:1px solid var(--acc);border-radius:8px;color:var(--acc);text-decoration:none">Scarica il file</a>
     <button type="button" id="bkClose">Chiudi</button>
@@ -475,18 +476,48 @@ $("menuExport").onclick = async () => {
   backupUrl = URL.createObjectURL(backupFile);
   const a = $("bkDownload"); a.href = backupUrl; a.download = name;
   const canShare = !!(navigator.canShare && navigator.canShare({ files:[backupFile] }));
-  const canSaveAs = typeof window.showSaveFilePicker === "function";
-  $("bkSaveAs").classList.toggle("hidden", !canSaveAs);
-  $("bkShare").classList.toggle("hidden", !canShare || canSaveAs);
+  const canDir = typeof window.showDirectoryPicker === "function" && !!window.indexedDB;
+  $("bkSaveDir").classList.toggle("hidden", !canDir);
+  $("bkSaveAs").classList.add("hidden");
+  if (canDir) await refreshDirButton();
+  $("bkShare").classList.toggle("hidden", !canShare || canDir);
   $("bkName").textContent = name;
   $("bkDlg").showModal();
 };
+/* Cartella dei backup: scelta una volta, poi ricordata (IndexedDB) */
+function idb(mode, fn) {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("cassaforte-impostazioni", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => { let tx, q; try { tx = r.result.transaction("kv", mode); q = fn(tx.objectStore("kv")); } catch (e) { rej(e); return; } tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); };
+  });
+}
+const getDir = () => idb("readonly", st => st.get("cartellaBackup")).catch(() => null);
+const setDir = h => idb("readwrite", st => st.put(h, "cartellaBackup")).catch(() => {});
+async function writeInto(dir) {
+  if ((await dir.queryPermission({ mode:"readwrite" })) !== "granted" &&
+      (await dir.requestPermission({ mode:"readwrite" })) !== "granted") throw new Error("permesso negato");
+  const fh = await dir.getFileHandle(backupFile.name, { create:true });
+  const w = await fh.createWritable(); await w.write(backupFile); await w.close();
+  $("bkDlg").close(); toast(`Backup salvato nella cartella “${dir.name}”`);
+}
+async function chooseDir() {
+  const dir = await window.showDirectoryPicker({ id:"cassaforte", mode:"readwrite", startIn:"desktop" });
+  await setDir(dir); return dir;
+}
+async function refreshDirButton() {
+  const dir = await getDir();
+  $("bkSaveDir").textContent = dir ? `Salva nella cartella “${dir.name}”` : "Scegli la cartella dove salvare (solo la prima volta)…";
+  $("bkSaveAs").classList.toggle("hidden", !dir);
+}
+$("bkSaveDir").onclick = async () => {
+  try { await writeInto((await getDir()) || await chooseDir()); refreshDirButton(); }
+  catch (err) { if (err && err.name !== "AbortError") toast("Salvataggio non riuscito: usa Scarica il file"); }
+};
 $("bkSaveAs").onclick = async () => {
-  try {
-    const h = await window.showSaveFilePicker({ suggestedName: backupFile.name, types:[{ description:"Backup Cassaforte", accept:{ "application/json":[".json"] } }] });
-    const w = await h.createWritable(); await w.write(backupFile); await w.close();
-    $("bkDlg").close(); toast("Backup salvato");
-  } catch (err) { if (err && err.name !== "AbortError") toast("Salvataggio non riuscito: usa Scarica il file"); }
+  try { await writeInto(await chooseDir()); refreshDirButton(); }
+  catch (err) { if (err && err.name !== "AbortError") toast("Salvataggio non riuscito: usa Scarica il file"); }
 };
 $("bkShare").onclick = async () => {
   try { await navigator.share({ files:[backupFile], title:"Backup Cassaforte" }); $("bkDlg").close(); toast("Backup pronto"); }
