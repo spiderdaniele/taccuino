@@ -360,15 +360,18 @@ function render() {
   for (const x of list) box.appendChild(itemEl(x));
 }
 /* ===== Categorie ===== */
-const CATEGORIE = ["Email", "Banca e soldi", "Social", "Acquisti online", "Streaming e svago", "Telefono e internet",
+const CATEGORIE = ["Email", "Banca e soldi", "Social", "Acquisti online", "Streaming", "Giochi", "Crypto", "XXX", "Telefono e internet",
   "Casa e bollette", "Assicurazioni", "Lavoro", "Viaggi e trasporti", "Enti pubblici", "Computer e programmi", "Altro"];
 const REGOLE = [
+  ["XXX", /porn|xvideos|xnxx|xhamster|youporn|redtube|onlyfans|brazzers|chaturbate|stripchat|\bxxx\b|adult|escort|incontri/],
+  ["Crypto", /crypto|bitcoin|btc\b|binance|coinbase|kraken|bybit|kucoin|nexo|trezor|ledger|metamask|ethereum|blockchain|wallet|exodus|young ?platform|pocket option|roitrading|fastforecast|trading/],
   ["Enti pubblici", /spid|lepida|inps|agenzia entrate|cie\b|carta identita|identit|fascicolo|comune|regione|anagrafe|ministero|modulistica|caf\b|confartigianato|isee|scuolanext|argo|registro|liceo|scuola/],
   ["Email", /hotmail|gmail|outlook|live\.com|libero|tin\.it|alice\.it|yahoo|\bmail\b|e-?mail|aruba.*mail|webmail|pec\b/],
   ["Social", /facebook|instagram|twitter|\bx\.com|tiktok|linkedin|whatsapp|telegram|snapchat|pinterest|reddit|threads|\bmeta\b/],
-  ["Banca e soldi", /banca|bank|bcc|relax ?banking|paypal|wise|transferwise|satispay|nexo|binance|bitcoin|crypto|trezor|ledger|coinbase|revolut|fondi|arca|findomestic|trading|pocket option|\big\b|carta|visa|mastercard|postepay|iban|conto|western union|moneygram|roitrading|fastforecast|pension|previdenza|investi/],
+  ["Banca e soldi", /banca|bank|bcc|relax ?banking|paypal|wise|transferwise|satispay|revolut|fondi|arca|findomestic|trading|\big\b|carta|visa|mastercard|postepay|iban|conto|western union|moneygram|pension|previdenza|investi/],
   ["Assicurazioni", /assicura|assizura|allianz|unipol|axa|generali|agila|sorit|polizza/],
-  ["Streaming e svago", /netflix|dazn|sky|now ?tv|disney|prime video|paramount|spotify|itunes|apple music|youtube|rai ?play|mediaset|infinity|timvision|vimeo|steam|playstation|xbox|nintendo|gioc|game|casino|sisal|snai|lottomatica|kodi|audio|music|film|matchpoint|fumett|panini|comic/],
+  ["Giochi", /steam|playstation|psn|xbox|nintendo|epic games|minecraft|gioc|\bgame|gamers|casino|888|poker|sisal|snai|lottomatica|eurobet|bet365|scommess|matchpoint|gratta|lotto/],
+  ["Streaming", /netflix|dazn|sky|now ?tv|disney|prime video|paramount|spotify|itunes|apple music|deezer|youtube|rai ?play|mediaset|infinity|timvision|vimeo|twitch|crunchyroll|audible|kodi|audio|music|film|iptv/],
   ["Telefono e internet", /kena|ho\.? ?mobile|iliad|vodafone|tim\b|my ?tim|windtre|wind|fastweb|coop ?voce|very ?mobile|router|wi-?fi|wireless|fibra|fritz|tp-?link|tenda|powerline|sim\b|esim|hotspot|modem/],
   ["Casa e bollette", /hera|a2a|enel|servizio elettrico|bollett|luce|gas\b|acqua|condominio|smart ?control|plafonier|dyson|termostat|caldaia|tper|ztl/],
   ["Viaggi e trasporti", /trenitalia|italo|trenord|vueling|ryanair|easyjet|ita airways|alitalia|expedia|booking|airbnb|tripadvisor|hotel|volo|aeroport|hyundai|bluelink|opel|auto\b|targa|parchegg|telepass|moovit|uber|free ?now|parigi|viaggi/],
@@ -398,7 +401,14 @@ function renderCatChips() {
 /* Le voci senza categoria (salvate prima di questa versione) la ricevono in automatico */
 async function assegnaCategorieMancanti() {
   let n = 0;
-  for (const x of entries) if (!x.categoria) { x.categoria = indovinaCategoria(x); n++; }
+  for (const x of entries) {
+    const g = indovinaCategoria(x);
+    const vecchia = x.categoria === "Streaming e svago" || (x.categoria === "Banca e soldi" && g === "Crypto");
+    if (!x.categoria || vecchia || (x.catAuto && x.categoria !== g)) {
+      if (x.categoria !== g) n++;
+      x.categoria = g; x.catAuto = true;
+    }
+  }
   if (n) { await persist(); toast(`Ho assegnato una categoria a ${n} voci: puoi cambiarla con Modifica`); }
 }
 let personFilter = null;
@@ -475,6 +485,7 @@ onSend("editForm", async () => {
   if (!servizio) { $("editErr").textContent = "Il servizio è obbligatorio."; return; }
   const data = { servizio, categoria:$("fCategoria").value.trim(), utente:$("fUtente").value.trim(), password:$("fPassword").value,
                  url:$("fUrl").value.trim(), note:$("fNote").value.trim(), aggiornata:new Date().toISOString() };
+  data.catAuto = !data.categoria;
   if (!data.categoria) data.categoria = indovinaCategoria(data);
   if (editingId) Object.assign(entries.find(x => x.id === editingId), data);
   else entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:data.aggiornata, ...data });
@@ -746,7 +757,7 @@ $("txtCancel").onclick = () => { $("txtIn").value = ""; txtPlan = []; $("txtDlg"
 $("txtGo").onclick = async () => {
   const now = new Date().toISOString(); let a = 0, u = 0;
   for (const p of txtPlan) {
-    if (p.kind === "new") { entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:now, aggiornata:now, ...p.e, categoria:p.e.categoria || indovinaCategoria(p.e) }); a++; }
+    if (p.kind === "new") { entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:now, aggiornata:now, ...p.e, categoria:p.e.categoria || indovinaCategoria(p.e), catAuto:!p.e.categoria }); a++; }
     else if (p.kind === "upd") { for (const k of ["password","url","note","persona","categoria"]) if (p.e[k]) p.cur[k] = p.e[k]; p.cur.aggiornata = now; u++; }
   }
   await persist(); $("txtIn").value = ""; txtPlan = []; $("txtDlg").close(); render();
