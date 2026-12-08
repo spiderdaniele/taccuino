@@ -200,7 +200,7 @@
 <!-- Importa da file di testo -->
 <dialog id="txtDlg" style="width:min(760px,96vw)">
   <h2 style="margin:0;font-size:18px">Importa da file di testo</h2>
-  <p class="mute">Il file viene letto solo qui, nel browser: non viene inviato da nessuna parte. Puoi reimportarlo quando lo aggiorni: le voci con lo stesso servizio e utente vengono aggiornate, le altre aggiunte.</p>
+  <p class="mute">Il file viene letto solo qui, nel browser: non viene inviato da nessuna parte. <b>Attenzione:</b> prima di importare vengono cancellate tutte le schede che hai adesso, e restano solo quelle di questo file (ti chiedo conferma).</p>
   <div class="row"><button type="button" id="txtPick">Scegli file .txt / .csv…</button><span class="mute">oppure incolla il testo qui sotto</span></div>
   <textarea id="txtIn" style="min-height:120px;margin-top:8px;font-family:ui-monospace,Consolas,monospace" placeholder="Esempi di formati riconosciuti:&#10;Servizio; utente; password; note&#10;Servizio - utente - password&#10;&#10;oppure blocchi separati da una riga vuota:&#10;Sito: Esempio&#10;Utente: nome@esempio.it&#10;Password: ..."></textarea>
   <div class="mute" id="txtInfo" style="margin-top:8px"></div>
@@ -785,7 +785,7 @@ function parseText(text) {
 let txtPlan = [];
 function planImport(parsed) {
   const keyOf = x => norm(x.servizio) + "\u0000" + norm(x.utente);
-  const byKey = new Map(entries.map(x => [keyOf(x), x]));
+  const byKey = new Map(); // l'importazione sostituisce tutto: niente confronto con le schede attuali
   const seen = new Set();
   return parsed.filter(e => e.servizio && (e.utente || e.password || e.url || e.note)).filter(e => { const k = keyOf(e); if (seen.has(k)) return false; seen.add(k); return true; }).map(e => {
     const cur = byKey.get(keyOf(e));
@@ -800,7 +800,7 @@ function previewText() {
   const n = k => txtPlan.filter(p => p.kind === k).length;
   const skipped = parsed.length - txtPlan.length;
   $("txtInfo").textContent = $("txtIn").value.trim()
-    ? `Trovate ${txtPlan.length} voci: ${n("new")} nuove, ${n("upd")} da aggiornare, ${n("same")} già uguali.` + (skipped ? ` ${skipped} righe ignorate (vuote o doppie).` : "")
+    ? `Trovate ${txtPlan.length} voci da importare (le ${entries.length} schede di adesso verranno cancellate).` + (skipped ? ` ${skipped} righe ignorate (vuote o doppie).` : "")
     : "";
   const t = $("txtPrev"); t.innerHTML = "";
   if (!txtPlan.length) { $("txtGo").disabled = true; return; }
@@ -824,13 +824,12 @@ $("txtFile").addEventListener("change", async () => {
 $("txtIn").addEventListener("input", previewText);
 $("txtCancel").onclick = () => { $("txtIn").value = ""; txtPlan = []; $("txtDlg").close(); };
 $("txtGo").onclick = async () => {
-  const now = new Date().toISOString(); let a = 0, u = 0;
-  for (const p of txtPlan) {
-    if (p.kind === "new") { entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:now, aggiornata:now, ...p.e, categoria:p.e.categoria || indovinaCategoria(p.e), catAuto:!p.e.categoria }); a++; }
-    else if (p.kind === "upd") { for (const k of ["password","url","note","persona","categoria"]) if (p.e[k]) p.cur[k] = p.e[k]; p.cur.aggiornata = now; u++; }
-  }
+  const now = new Date().toISOString();
+  if (!await ask(`Le ${entries.length} schede che hai adesso verranno cancellate e sostituite dalle ${txtPlan.length} del testo. Continuare?`)) return;
+  entries = txtPlan.map((p, i) => ({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:now, aggiornata:now, ...p.e, ordine:i + 1, categoria:p.e.categoria || indovinaCategoria(p.e), catAuto:!p.e.categoria }));
+  const a = entries.length;
   await persist(); $("txtIn").value = ""; txtPlan = []; $("txtDlg").close(); render();
-  toast(`Importate: ${a} nuove, ${u} aggiornate`);
+  toast(`Importate ${a} credenziali`);
 };
 
 /* ===== Cambio password principale ===== */
