@@ -33,6 +33,11 @@
   .grow { flex:1; min-width:180px; }
   .err { color:var(--bad); font-size:14px; min-height:20px; margin-top:8px; }
   .hidden { display:none !important; }
+  .maniglia { cursor:grab; font-size:20px; color:var(--muted, #888); user-select:none; padding:0 2px; }
+  .item.trascino { opacity:.4; }
+  .item.sopra { box-shadow:0 -3px 0 0 #2f5fd0; }
+  .item.sotto { box-shadow:0 3px 0 0 #2f5fd0; }
+  button:disabled { opacity:.35; cursor:default; }
   #lock { max-width:420px; margin:10vh auto 0; }
   .bar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
   .list { display:grid; gap:10px; margin-top:14px; }
@@ -348,7 +353,8 @@ function render() {
   const list = entries
     .filter(x => catFilter === null || (x.categoria || "Altro") === catFilter)
     .filter(x => { const hay = norm([x.servizio, x.utente, x.url, x.note, x.persona, x.categoria].join(" ")); return words.every(w => hay.includes(w)); })
-    .sort((a, b) => a.servizio.localeCompare(b.servizio, "it", { sensitivity:"base" }));
+    .sort(perOrdine);
+  visibili = list;
   $("count").textContent = (words.length || catFilter !== null)
     ? `${list.length} di ${entries.length} credenziali`
     : `${entries.length} credenzial${entries.length === 1 ? "e" : "i"}`;
@@ -358,6 +364,38 @@ function render() {
     return;
   }
   for (const x of list) box.appendChild(itemEl(x));
+}
+/* ===== Ordine personale delle schede =====
+   Ogni scheda ha un numero "ordine" unico per tutta l'app: ogni filtro mostra le sue schede
+   in quell'ordine, quindi tornando a un filtro le ritrovi come le avevi messe. */
+let visibili = [];
+const alfa = (a, b) => a.servizio.localeCompare(b.servizio, "it", { sensitivity:"base" });
+function perOrdine(a, b) {
+  const oa = a.ordine ?? Infinity, ob = b.ordine ?? Infinity;
+  return oa !== ob ? oa - ob : alfa(a, b);
+}
+function numeraTutte() {
+  [...entries].sort(perOrdine).forEach((x, i) => { x.ordine = i + 1; });
+}
+async function riordina(nuovaSequenza) {
+  numeraTutte();
+  const posti = visibili.map(x => x.ordine).sort((a, b) => a - b);
+  nuovaSequenza.forEach((x, i) => { x.ordine = posti[i]; });
+  await persist(); render();
+}
+function sposta(id, dir) {
+  const L = [...visibili], i = L.findIndex(x => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= L.length) return;
+  [L[i], L[j]] = [L[j], L[i]];
+  riordina(L).catch(showError);
+}
+let trascinata = null;
+function trascinaSu(idSopra, dopo) {
+  if (!trascinata || trascinata === idSopra) return;
+  const L = visibili.filter(x => x.id !== trascinata), a = visibili.find(x => x.id === trascinata);
+  let k = L.findIndex(x => x.id === idSopra); if (k < 0) return;
+  L.splice(dopo ? k + 1 : k, 0, a);
+  riordina(L).catch(showError);
 }
 /* ===== Categorie ===== */
 const CATEGORIE = ["Email", "Banca e soldi", "Social", "Acquisti online", "Streaming", "Giochi", "Crypto", "XXX", "Telefono e internet",
@@ -432,7 +470,19 @@ function itemEl(x) {
   const h = document.createElement("h3"); h.textContent = x.servizio;
   { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = x.categoria || "Altro"; h.append(bd); }
   const edit = btn("Modifica", () => openEdit(x.id));
-  head.append(h, edit); d.append(head);
+  const su = btn("▲", () => sposta(x.id, -1)); su.title = "Sposta su";
+  const giu = btn("▼", () => sposta(x.id, 1)); giu.title = "Sposta giù";
+  const pos = visibili.indexOf(x); su.disabled = pos <= 0; giu.disabled = pos >= visibili.length - 1;
+  const maniglia = document.createElement("span"); maniglia.className = "maniglia"; maniglia.textContent = "⠿"; maniglia.title = "Trascina per spostare";
+  maniglia.draggable = true;
+  maniglia.addEventListener("dragstart", e => { trascinata = x.id; d.classList.add("trascino"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); e.dataTransfer.setDragImage(d, 20, 20); });
+  maniglia.addEventListener("dragend", () => { trascinata = null; d.classList.remove("trascino"); document.querySelectorAll(".sopra,.sotto").forEach(n => n.classList.remove("sopra", "sotto")); });
+  d.addEventListener("dragover", e => { if (!trascinata || trascinata === x.id) return; e.preventDefault(); const r = d.getBoundingClientRect(), dopo = e.clientY > r.top + r.height / 2; d.classList.toggle("sotto", dopo); d.classList.toggle("sopra", !dopo); });
+  d.addEventListener("dragleave", () => d.classList.remove("sopra", "sotto"));
+  d.addEventListener("drop", e => { e.preventDefault(); const dopo = d.classList.contains("sotto"); d.classList.remove("sopra", "sotto"); trascinaSu(x.id, dopo); });
+  const acts = document.createElement("div"); acts.className = "row"; acts.style.gap = "4px"; acts.append(su, giu, edit);
+  const sx = document.createElement("div"); sx.className = "row"; sx.style.gap = "8px"; sx.append(maniglia, h);
+  head.append(sx, acts); d.append(head);
 
   const kv = document.createElement("div"); kv.className = "kv";
   if (x.utente) addRow(kv, "Utente", x.utente, [btn("Copia", () => copy(x.utente, "Utente copiato"))]);
@@ -493,7 +543,7 @@ onSend("editForm", async () => {
   data.catAuto = !data.categoria;
   if (!data.categoria) data.categoria = indovinaCategoria(data);
   if (editingId) Object.assign(entries.find(x => x.id === editingId), data);
-  else entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:data.aggiornata, ...data });
+  else entries.push({ id:crypto.randomUUID ? crypto.randomUUID() : b64(crypto.getRandomValues(new Uint8Array(12))), creata:data.aggiornata, ...data, ...(entries.some(e => e.ordine) ? { ordine:Math.max(...entries.map(e => e.ordine || 0)) + 1 } : {}) });
   await persist(); $("editDlg").close(); render(); toast("Salvata");
 });
 $("fDelete").onclick = async () => {
