@@ -46,6 +46,7 @@
   .kv { display:grid; grid-template-columns:90px 1fr auto; gap:4px 10px; align-items:center; margin-top:8px; font-size:14px; }
   .kv .k { color:var(--mute); }
   .kv .v { font-family:ui-monospace, Consolas, monospace; word-break:break-all; }
+  .v a, .note a { color:#2f5fd0; text-decoration:underline; }
   .note { margin-top:8px; font-size:14px; white-space:pre-wrap; color:var(--mute); }
   .acts { display:flex; gap:6px; }
   dialog { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); width:min(520px, 94vw); padding:18px; }
@@ -492,13 +493,30 @@ function itemEl(x) {
     const show = btn("Mostra", () => { shown = !shown; v.textContent = shown ? x.password : "••••••••"; show.textContent = shown ? "Nascondi" : "Mostra"; });
     kv.lastChild.append(show, btn("Copia", () => copy(x.password, "Password copiata (si svuota tra 30 s)", true)));
   }
-  if (x.url) addRow(kv, "Sito", x.url, []);
+  if (x.url) { const vv = addRow(kv, "Sito", "", []); linkify(vv, x.url); }
   d.append(kv);
-  if (x.note) { const n = document.createElement("div"); n.className = "note"; n.textContent = x.note; d.append(n); }
+  if (x.note) { const n = document.createElement("div"); n.className = "note"; linkify(n, x.note); d.append(n); }
   const m = document.createElement("div"); m.className = "mute"; m.style.marginTop = "6px";
   m.textContent = "Aggiornata il " + new Date(x.aggiornata).toLocaleString("it-IT", { dateStyle:"medium", timeStyle:"short" });
   d.append(m);
   return d;
+}
+/* Link cliccabili (solo http/https; "www.xxx" o "sito.it" diventano https://) */
+const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|it|org|net|eu|io|co|info|app|me|tv|uk|de|fr|es)(?:\/[^\s<>"']*)?)/gi;
+function linkify(el, text) {
+  el.textContent = "";
+  let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    const idx = m.index;
+    const raw = m[0].replace(/[.,;:!?)\]]+$/, "");
+    if (text[idx - 1] === "@" || text[idx + m[0].length] === "@") continue;   // email: niente link
+    el.append(text.slice(last, idx));
+    const a = document.createElement("a");
+    a.href = /^https?:\/\//i.test(raw) ? raw : "https://" + raw;
+    a.textContent = raw; a.target = "_blank"; a.rel = "noopener noreferrer";
+    el.append(a); last = idx + raw.length;
+  }
+  el.append(text.slice(last));
 }
 function addRow(kv, k, v, buttons) {
   const a = document.createElement("div"); a.className = "k"; a.textContent = k;
