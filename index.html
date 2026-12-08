@@ -21,7 +21,7 @@
   h1 { font-size:22px; margin:0 0 4px; }
   .mute { color:var(--mute); font-size:13px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
-  input, textarea { width:100%; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:9px 11px; }
+  input, textarea, select { width:100%; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:9px 11px; }
   textarea { min-height:70px; resize:vertical; }
   label { display:block; font-size:13px; color:var(--mute); margin:12px 0 4px; }
   button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:8px 13px; cursor:pointer; }
@@ -112,8 +112,8 @@
     <label for="fServizio">Servizio *</label>
     <input id="fServizio" required placeholder="es. Banca, Email, Netflix">
     <label for="fCategoria">Categoria</label>
-    <input id="fCategoria" list="catList" placeholder="Scegli dall'elenco o scrivine una nuova">
-    <datalist id="catList"></datalist>
+    <select id="fCatSel"></select>
+    <input id="fCategoria" class="hidden" placeholder="Scrivi il nome della nuova categoria">
     <label for="fUtente">Utente / email</label>
     <input id="fUtente">
     <label for="fPassword">Password</label>
@@ -469,21 +469,26 @@ function openEdit(id) {
   const x = id ? entries.find(e => e.id === id) : {};
   $("editTitle").textContent = id ? "Modifica credenziale" : "Nuova credenziale";
   $("fServizio").value = x.servizio || ""; $("fUtente").value = x.utente || "";
-  $("fCategoria").value = id ? (x.categoria || "") : (catFilter || "");
-  $("catList").innerHTML = "";
-  [...new Set([...CATEGORIE, ...categorieUsate()])].forEach(c => { const o = document.createElement("option"); o.value = c; $("catList").append(o); });
+  const catAtt = id ? (x.categoria || "") : (catFilter || "");
+  const sel = $("fCatSel"); sel.innerHTML = "";
+  const opt = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); };
+  opt("", "Scegli in automatico");
+  [...new Set([...CATEGORIE, ...categorieUsate(), ...(catAtt ? [catAtt] : [])])].forEach(c => opt(c, c));
+  opt("__nuova__", "+ Nuova categoria…");
+  sel.value = catAtt; $("fCategoria").value = ""; $("fCategoria").classList.add("hidden");
   $("fPassword").value = x.password || ""; $("fUrl").value = x.url || ""; $("fNote").value = x.note || "";
   $("fPassword").type = "password"; $("fShow").textContent = "Mostra";
   $("fDelete").classList.toggle("hidden", !id); $("editErr").textContent = "";
   $("editDlg").showModal(); $("fServizio").focus();
 }
+$("fCatSel").onchange = () => { const n = $("fCatSel").value === "__nuova__"; $("fCategoria").classList.toggle("hidden", !n); if (n) $("fCategoria").focus(); };
 $("fShow").onclick = () => { const p = $("fPassword"); const s = p.type === "password"; p.type = s ? "text" : "password"; $("fShow").textContent = s ? "Nascondi" : "Mostra"; };
 $("fGen").onclick = () => { $("fPassword").value = genPassword(20); $("fPassword").type = "text"; $("fShow").textContent = "Nascondi"; };
 $("fCancel").onclick = () => $("editDlg").close();
 onSend("editForm", async () => {
   const servizio = $("fServizio").value.trim();
   if (!servizio) { $("editErr").textContent = "Il servizio è obbligatorio."; return; }
-  const data = { servizio, categoria:$("fCategoria").value.trim(), utente:$("fUtente").value.trim(), password:$("fPassword").value,
+  const data = { servizio, categoria:($("fCatSel").value === "__nuova__" ? $("fCategoria").value : $("fCatSel").value).trim(), utente:$("fUtente").value.trim(), password:$("fPassword").value,
                  url:$("fUrl").value.trim(), note:$("fNote").value.trim(), aggiornata:new Date().toISOString() };
   data.catAuto = !data.categoria;
   if (!data.categoria) data.categoria = indovinaCategoria(data);
