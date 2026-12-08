@@ -525,10 +525,24 @@ bindStrength("mp1", "mpStrength"); bindStrength("pwNew", "pwStrength");
 
 /* ===== Appunti ===== */
 let clipTimer = null;
+/* Metodo classico (funziona anche dove l'accesso agli appunti è bloccato, es. browser integrati) */
+function copyOld(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text || " "; ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
+  const host = document.querySelector("dialog[open]") || document.body;
+  host.append(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch {}
+  ta.remove(); return ok;
+}
+async function writeClip(text) {
+  if (copyOld(text)) return true;
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
 async function copy(text, msg, sensitive) {
-  try { await navigator.clipboard.writeText(text); toast(msg); }
-  catch { toast("Copia non riuscita"); return; }
-  if (sensitive) { clearTimeout(clipTimer); clipTimer = setTimeout(() => navigator.clipboard.writeText("").catch(() => {}), CLIP_CLEAR_MS); }
+  if (!await writeClip(text)) { toast("Copia non riuscita"); return; }
+  toast(msg);
+  if (sensitive) { clearTimeout(clipTimer); clipTimer = setTimeout(() => { navigator.clipboard.writeText("").catch(() => {}); }, CLIP_CLEAR_MS); }
 }
 
 /* ===== Backup e importazione ===== */
