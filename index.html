@@ -436,7 +436,7 @@ function indovinaCategoria(x) {
 }
 let catFilter = null;
 const categorieUsate = () => [...new Set(entries.map(x => x.categoria || "Altro"))]
-  .sort((a, b) => (a === "Altro") - (b === "Altro") || a.localeCompare(b, "it"));
+  .sort((a, b) => a.localeCompare(b, "it", { sensitivity:"base" }));
 function renderCatChips() {
   const box = $("catChips"); box.innerHTML = "";
   const cs = categorieUsate();
@@ -550,7 +550,7 @@ function openEdit(id) {
   const sel = $("fCatSel"); sel.innerHTML = "";
   const opt = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); };
   opt("", "Scegli in automatico");
-  [...new Set([...CATEGORIE, ...categorieUsate(), ...(catAtt ? [catAtt] : [])])].forEach(c => opt(c, c));
+  [...new Set([...CATEGORIE, ...categorieUsate(), ...(catAtt ? [catAtt] : [])])].sort((a, b) => a.localeCompare(b, "it", { sensitivity:"base" })).forEach(c => opt(c, c));
   opt("__nuova__", "+ Nuova categoria…");
   sel.value = catAtt; $("fCategoria").value = ""; $("fCategoria").classList.add("hidden");
   $("fPassword").value = x.password || ""; $("fUrl").value = x.url || ""; $("fNote").value = x.note || "";
