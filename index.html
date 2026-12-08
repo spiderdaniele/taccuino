@@ -391,6 +391,15 @@ function sposta(id, dir) {
   riordina(L).catch(showError);
 }
 let trascinata = null;
+/* Mentre trascini, vicino al bordo alto/basso la pagina scorre da sola (più vicino = più veloce) */
+document.addEventListener("dragover", e => {
+  if (!trascinata) return;
+  const zona = 110, h = window.innerHeight;
+  let v = 0;
+  if (e.clientY < zona) v = -Math.ceil((zona - e.clientY) / 3);
+  else if (e.clientY > h - zona) v = Math.ceil((e.clientY - (h - zona)) / 3);
+  if (v) window.scrollBy(0, v);
+});
 function trascinaSu(idSopra, dopo) {
   if (!trascinata || trascinata === idSopra) return;
   const L = visibili.filter(x => x.id !== trascinata), a = visibili.find(x => x.id === trascinata);
