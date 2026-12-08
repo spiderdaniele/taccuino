@@ -432,7 +432,7 @@ function renderCatChips() {
   const cs = categorieUsate();
   if (catFilter !== null && !cs.includes(catFilter)) catFilter = null;
   if (!entries.length) return;
-  const chip = (label, val) => { const b = btn(label, () => { catFilter = val; render(); }); b.className = "chip" + (catFilter === val ? " on" : ""); box.append(b); };
+  const chip = (label, val) => { const b = btn(label, () => { catFilter = val; $("search").value = ""; render(); }); b.className = "chip" + (catFilter === val ? " on" : ""); box.append(b); };
   chip("Tutte (" + entries.length + ")", null);
   cs.forEach(c => chip(c + " (" + entries.filter(x => (x.categoria || "Altro") === c).length + ")", c));
 }
