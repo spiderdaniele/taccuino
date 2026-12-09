@@ -45,7 +45,14 @@
   .item h3 { margin:0; font-size:16px; }
   .kv { display:grid; grid-template-columns:90px 1fr auto; gap:4px 10px; align-items:center; margin-top:8px; font-size:14px; }
   .kv .k { color:var(--mute); }
-  .kv .v { font-family:ui-monospace, Consolas, monospace; word-break:break-all; }
+  .kv .v { font-family:ui-monospace, Consolas, monospace; overflow-wrap:anywhere; min-width:0; }
+  .list > .item { min-width:0; overflow-wrap:anywhere; }
+  @media (max-width:600px) {
+    .kv { grid-template-columns:1fr auto; grid-auto-flow:row dense; gap:2px 8px; }
+    .kv .k { grid-column:1; }
+    .kv .acts { grid-column:2; justify-content:flex-end; }
+    .kv .v { grid-column:1 / -1; margin-bottom:8px; font-size:15px; }
+  }
   .v a, .note a { color:#2f5fd0; text-decoration:underline; }
   .note { margin-top:8px; font-size:14px; white-space:pre-wrap; color:var(--mute); }
   .acts { display:flex; gap:6px; }
@@ -529,9 +536,14 @@ function linkify(el, text) {
 }
 function addRow(kv, k, v, buttons) {
   const a = document.createElement("div"); a.className = "k"; a.textContent = k;
-  const b = document.createElement("div"); b.className = "v"; b.textContent = v;
+  const b = document.createElement("div"); b.className = "v"; testoSpezzabile(b, v);
   const c = document.createElement("div"); c.className = "acts"; c.append(...buttons);
   kv.append(a, b, c); return b;
+}
+/* Le email vanno a capo solo dopo "@" o "." (non a metà parola) */
+function testoSpezzabile(el, t) {
+  el.textContent = "";
+  String(t).split(/(?<=[@.])/).forEach((p, i) => { if (i) el.append(document.createElement("wbr")); el.append(p); });
 }
 function btn(text, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "sm"; b.textContent = text; b.onclick = fn; return b; }
 $("search").addEventListener("input", render);
